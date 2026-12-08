@@ -1,89 +1,72 @@
 // src/pages/Home.tsx
-import React, { useState } from "react";
+import React, {useEffect, useMemo, useState} from "react";
 import { MovieStrip } from "../components/MovieStrip";
 
-import bg1 from "../assets/thumb1.png";
-import bg2 from "../assets/thumb2.png";
-import bg3 from "../assets/thumb3.png";
-import bg4 from "../assets/thumb4.png";
-
-import thumb1 from "../assets/thumb1.png";
-import thumb2 from "../assets/thumb2.png";
-import thumb3 from "../assets/thumb3.png";
-import thumb4 from "../assets/thumb4.png";
 import {InterestSection} from "../components/InterestSection.tsx";
 import {HomeLists} from "../components/HomeLists.tsx";
 import {HomeCommunitySection} from "../components/HomeCommunitySection.tsx";
-
-// dữ liệu phim
-const movies = [
-    {
-        title: "Frankenstein",
-        subtitle: "Frankenstein",
-        background: bg1,
-        imdb: "7.6",
-        rate: "T18",
-        year: "2025",
-        duration: "2h 30m",
-        tags: ["Kinh Dị", "Cổ Điển", "Khoa Học", "Kỳ Ảo", "Viễn Tưởng", "Chuyển Thể"],
-        description:
-            "Đạo diễn đoạt giải Oscar Guillermo del Toro tái hiện câu chuyện kinh điển của Mary Shelley về một nhà khoa học lỗi lạc và tạo vật ma tham vọng quái dị của anh tạo ra.",
-    },
-    {
-        title: "PHỎNG VẤN SÁT NHÂN",
-        subtitle: "Murderer Report",
-        background: bg2,
-        imdb: "6.9",
-        rate: "T18",
-        year: "2025",
-        duration: "1h 48m",
-        tags: ["Chính Kịch", "Chiếu Rạp", "Gay Cấn", "Hình Sự", "Bí Ẩn", "Tâm Lý"],
-        description:
-            "Baek Sun-ju (CHO Yeo-jeong) – một nữ phóng viên đang tuyệt vọng tìm kiếm một tin độc quyền, nhận được lời đề nghị phỏng vấn rùng rợn từ bác sĩ tâm thần Lee Young-hoon (JUNG Sung-il), người tự nhận mình là một kẻ giết người hàng loạt và cảnh báo...",
-    },
-    {
-        title: "VẬN MAY",
-        subtitle: "Good Fortune",
-        background: bg3,
-        imdb: "6.6",
-        rate: "T16",
-        year: "2025",
-        duration: "1h 38m",
-        tags: ["Hành Động", "Chiếu Rạp", "Hài", "Kỳ Ảo", "Viễn Tưởng"],
-        description:
-            "Gabriel, một thiên thần thừa lòng tốt nhưng thiếu kỹ năng, tự dưng đi can thiệp vào cuộc sống của một anh nhân viên thời vụ lương ba cọc ba đồng và một đại gia chuyên đầu tư mạo hiểm, rồi làm rối tung rối mù hết cả lên.",
-    },
-    {
-        title: "ĐIỆN THOẠI ĐEN 2",
-        subtitle: "Black Phone 2",
-        background: bg4,
-        imdb: "6.3",
-        rate: "T18",
-        year: "2025",
-        duration: "1h 54m",
-        tags: ["Chiếu Rạp", "Gay Cấn", "Kinh Dị", "Tâm Lý"],
-        description:
-            "Bốn năm trước, Finn khi mới 13 tuổi đã giết chết kẻ bắt cóc mình và trốn thoát thành công, trở thành người duy nhất sống sót sau vụ án của The Grabber - một kẻ sát nhân khét tiếng. Nhưng cái ác thực sự không chết đi... và chiếc điện thoại đen lại một lần...",
-    },
-];
-
-const thumbs = [thumb1, thumb2, thumb3, thumb4];
+import {
+    getGenreTitle,
+} from "../data/mockData.ts";
+import {Link} from "react-router-dom";
+import {RecommendSection} from "../components/RecommendSection.tsx";
+import {useMovies} from "../hooks/useMovies.ts";
+import {LoadingScreen} from "../components/LoadingScreen.tsx";
+import {useTrendingMovies} from "../hooks/useTrendingMovies.ts";
+import {TrendingSection} from "../components/TrendingSection.tsx";
+import {useRecommendMovies} from "../hooks/useRecommendMovies.ts";
 
 export const Home: React.FC = () => {
+    const { data: movies = [], isLoading: isApiLoading } = useMovies();
+    console.log('movies in Home page:', movies);
+    const token = localStorage.getItem('token');
+
+    const { data: trendingMovies = [], isLoading } = useTrendingMovies();
+    const { data: recommendMovies = [] } = useRecommendMovies();
+
+    // 2. State quản lý thời gian chờ tối thiểu (mặc định là false - chưa đủ giờ)
+    const [isMinTimeElapsed, setIsMinTimeElapsed] = useState(false);
+
+    // 3. Effect đếm ngược thời gian (Ví dụ: 2 giây)
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            setIsMinTimeElapsed(true); // Đánh dấu là đã đủ giờ
+        }, 1000);
+
+        return () => clearTimeout(timer); // Clear nếu component unmount
+    }, []);
+
+    const heroMovies = useMemo(() =>
+        movies.slice(0, 5)
+    , [movies]);
+
     const [activeMovie, setActiveMovie] = useState(0);
 
     // --- logic swipe trái/phải ---
     const [startX, setStartX] = useState<number | null>(null);
     const [isDragging, setIsDragging] = useState(false); // 👈 thêm dòng này
 
+    // Giả lập hàm lấy phim gợi ý dựa trên lịch sử xem, phim yêu thích, diễn viên yêu thích
+    // useEffect(() => {
+    //     if (!movies || movies.length === 0) return;
+    //
+    //     const recs = getRecommendedMovies(
+    //         movies,
+    //         MOCK_WATCH_HISTORY,
+    //         MOCK_FAVORITES_LIST,
+    //         MOCK_FAVORITE_ACTORS,
+    //         10 // Lấy 10 phim gợi ý
+    //     );
+    //     setRecommendedMovies(recs);
+    // }, [movies]);
 
     const goNext = () => {
-        setActiveMovie((prev) => (prev + 1) % movies.length);
+        setActiveMovie((prev) => (prev + 1) % heroMovies.length);
     };
 
     const goPrev = () => {
         setActiveMovie((prev) =>
-            prev - 1 < 0 ? movies.length - 1 : prev - 1
+            prev - 1 < 0 ? heroMovies.length - 1 : prev - 1
         );
     };
 
@@ -127,7 +110,20 @@ export const Home: React.FC = () => {
         setStartX(null);
     };
 
-    const movie = movies[activeMovie];
+    // Hiển thị Loading khi: API đang tải HOẶC Chưa đủ thời gian chờ
+    const shouldShowLoading = isApiLoading || !isMinTimeElapsed;
+
+    if (shouldShowLoading) {
+        return <LoadingScreen/>;
+    }
+
+    // Nếu tải xong nhưng không có phim nào
+    if (heroMovies.length === 0) {
+        return <div style={{ padding: 50, color: '#fff', textAlign: 'center'}}>Không có dữ liệu phim.</div>;
+    }
+
+    const movie = heroMovies[activeMovie];
+    const thumbs = heroMovies.map(m => m.poster);
 
     return (
         <>
@@ -135,7 +131,7 @@ export const Home: React.FC = () => {
                 <section
                     key={activeMovie}                             // thêm key
                     className={`hero ${isDragging ? "hero--dragging" : ""}`}  // thêm class
-                    style={{ backgroundImage: `url(${movie.background})` }}
+                    style={{ backgroundImage: `url(${movie.poster})` }}
                     onMouseDown={handleMouseDown}
                     onMouseUp={handleMouseUp}
                     onTouchStart={handleTouchStart}
@@ -145,7 +141,7 @@ export const Home: React.FC = () => {
 
                     <div className="hero__content">
                         <h1 className="hero__title">{movie.title}</h1>
-                        <p className="hero__subtitle">{movie.subtitle}</p>
+                        <p className="hero__subtitle">{movie.subTitle}</p>
 
                         <div className="hero__meta">
                             <div className="hero__badge hero__badge--imdb">
@@ -158,19 +154,22 @@ export const Home: React.FC = () => {
                         </div>
 
                         <div className="hero__tags">
-                            {movie.tags.map((tag) => (
-                                <span key={tag} className="hero__tag">
-                    {tag}
-                  </span>
+                            {movie.genres.map((slug) => (
+                                <span key={slug} className="hero__tag">
+                                    {getGenreTitle(slug)}
+                                </span>
                             ))}
                         </div>
 
                         <p className="hero__description">{movie.description}</p>
 
                         <div className="hero__actions">
-                            <button className="hero__btn hero__btn--primary">
-                                <i className="fa-solid fa-play" />
-                            </button>
+                            <Link to={`/xem-phim/${movie.slug}`}>
+                                <button className="hero__btn hero__btn--primary">
+                                    <i className="fa-solid fa-play" />
+                                </button>
+                            </Link>
+
                             <button className="hero__btn hero__btn--circle">
                                 <i className="fa-regular fa-heart" />
                             </button>
@@ -189,9 +188,16 @@ export const Home: React.FC = () => {
                 </section>
             </main>
 
+        <TrendingSection movies={trendingMovies} />
+
+        {/*{token ? (*/}
+            <RecommendSection movies={recommendMovies} />
+        {/*// ) : null}*/}
+
         <InterestSection />
+
         <div className="showcase-wrapper-home">
-            <HomeLists />
+            <HomeLists movies={movies}/>
         </div>
         <div className="home-community-home-wrapper">
             <HomeCommunitySection />

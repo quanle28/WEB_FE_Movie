@@ -1,14 +1,18 @@
-import React, {useEffect, useRef, useState} from "react";
+import React, {useEffect, useMemo, useRef, useState} from "react";
 import { MovieCard } from "./MovieCard";
 import {MoviePreview} from "./MoviePreview.tsx";
 import {Movie} from "../data/mockData.ts";
 
 type MovieGridProps = {
     movies: Movie[];
+    onRemoveMovie?: (id: number) => void;
 };
 
-export const MovieGrid: React.FC<MovieGridProps> = ({ movies }) => {
-    const [hoveredMovie, setHoveredMovie] = useState<Movie | null>(null);
+const HOVER_DELAY = 500;
+
+export const MovieGrid: React.FC<MovieGridProps> = ({ movies, onRemoveMovie }) => {
+    // const [hoveredMovie, setHoveredMovie] = useState<Movie | null>(null);
+    const [hoveredMovieId, setHoveredMovieId] = useState<number | null>(null);
     const [previewPosition, setPreviewPosition] = useState({
         left: 0,
         top: 0,
@@ -19,56 +23,72 @@ export const MovieGrid: React.FC<MovieGridProps> = ({ movies }) => {
     const PREVIEW_HEIGHT = 350; // Chiều cao cố định của preview popup (ước lượng)
     const MIN_TOP_POSITION = 84;
 
-    // Logic để hiển thị preview khi chuột vào
+    const activeMovie = useMemo(() => {
+        return movies.find(m => m.id === hoveredMovieId) || null;
+    }, [movies, hoveredMovieId]);
+
     const handleMouseEnter = (e: React.MouseEvent<HTMLAnchorElement>, movie: Movie) => {
-        // Xóa timer đóng preview cũ nếu có
+        // Xóa timer cũ (nếu có) để tránh xung đột
         if (previewTimer.current) {
             clearTimeout(previewTimer.current);
             previewTimer.current = null;
         }
 
-        setHoveredMovie(movie);
+        // QUAN TRỌNG: Lưu lại element thẻ phim vào biến
+        // Vì biến 'e' sẽ bị mất trong setTimeout
+        const targetCard = e.currentTarget;
 
-        // Tính toán vị trí popup
-        const cardRect = e.currentTarget.getBoundingClientRect();
-        const gridRect = gridRef.current?.getBoundingClientRect();
+        // Bắt đầu đếm ngược
+        previewTimer.current = setTimeout(() => {
+            // --- TOÀN BỘ LOGIC TÍNH TOÁN CHUYỂN VÀO TRONG NÀY ---
 
-        if (!gridRect) return; // Đảm bảo gridRef đã sẵn sàng
+            const cardRect = targetCard.getBoundingClientRect(); // Dùng targetCard thay vì e.currentTarget
+            const gridRect = gridRef.current?.getBoundingClientRect();
 
-        let newLeft = cardRect.left + (cardRect.width / 2) - (PREVIEW_WIDTH / 2);
-        let newTop = cardRect.top + (cardRect.height / 2) - (PREVIEW_HEIGHT / 2) - 90;
+            if (!gridRect) return;
 
-        // Đảm bảo preview không tràn ra ngoài bên trái/phải của viewport
-        if (newLeft < gridRect.left) {
-            newLeft = gridRect.left + 10; // 10px padding
-        } else if (newLeft + PREVIEW_WIDTH > gridRect.right) {
-            newLeft = gridRect.right - PREVIEW_WIDTH - 10; // 10px padding
-        }
+            // setHoveredMovie(movie); // Lúc này mới hiện popup
+            setHoveredMovieId(movie.id);
 
-        // Đảm bảo preview không tràn ra ngoài phía trên của viewport
-        // Nếu tràn trên, chuyển xuống dưới card
-        if (newTop < MIN_TOP_POSITION) {
-            newTop = MIN_TOP_POSITION;
-        }
+            let newLeft = cardRect.left + (cardRect.width / 2) - (PREVIEW_WIDTH / 2);
+            let newTop = cardRect.top + (cardRect.height / 2) - (PREVIEW_HEIGHT / 2) - 90;
 
-        // 3. Giới hạn Dưới (dùng chiều cao của cửa sổ)
-        if (newTop + PREVIEW_HEIGHT > window.innerHeight) {
-            newTop = window.innerHeight - PREVIEW_HEIGHT - 10; // 10px padding
-        }
-        // --- Kết thúc logic giới hạn ---
+            if (newLeft < gridRect.left) {
+                newLeft = gridRect.left + 10;
+            } else if (newLeft + PREVIEW_WIDTH > gridRect.right) {
+                newLeft = gridRect.right - PREVIEW_WIDTH - 10;
+            }
 
-        setPreviewPosition({
-            left: newLeft,
-            top: newTop,
-        });
+            if (newTop < MIN_TOP_POSITION) {
+                newTop = MIN_TOP_POSITION;
+            }
+
+            if (newTop + PREVIEW_HEIGHT > window.innerHeight) {
+                newTop = window.innerHeight - PREVIEW_HEIGHT - 10;
+            }
+
+            setPreviewPosition({
+                left: newLeft,
+                top: newTop,
+            });
+            // --- HẾT LOGIC TÍNH TOÁN ---
+
+        }, HOVER_DELAY) as unknown as number; // Chờ 500ms
     };
 
-    // Logic để ẩn preview khi chuột ra
+    // 👇 3. SỬA LẠI HÀM NÀY
     const handleMouseLeave = () => {
-        // Tạo độ trễ trước khi đóng preview, cho phép di chuyển chuột qua lại
+        // QUAN TRỌNG: Nếu chuột rời đi TRƯỚC 500ms -> Hủy ngay lệnh hiện popup
+        if (previewTimer.current) {
+            clearTimeout(previewTimer.current);
+            previewTimer.current = null;
+        }
+
+        // Đóng popup (có thể delay nhỏ 200ms cho mượt hoặc đóng luôn)
         previewTimer.current = setTimeout(() => {
-            setHoveredMovie(null);
-        }, 200) as unknown as number; // Ép kiểu cho setTimeout
+            // setHoveredMovie(null);
+            setHoveredMovieId(null);
+        }, 200) as unknown as number;
     };
 
     // Khi chuột di chuyển khỏi preview, xóa timer đóng
@@ -82,8 +102,12 @@ export const MovieGrid: React.FC<MovieGridProps> = ({ movies }) => {
     // Xử lý khi cuộn trang hoặc resize cửa sổ
     useEffect(() => {
         const handleScrollOrResize = () => {
-            if (hoveredMovie) {
-                setHoveredMovie(null);
+            // if (hoveredMovie) {
+            //     setHoveredMovie(null);
+            // }
+            // 👇 5. CHECK ID
+            if (hoveredMovieId !== null) {
+                setHoveredMovieId(null);
             }
         };
 
@@ -98,17 +122,17 @@ export const MovieGrid: React.FC<MovieGridProps> = ({ movies }) => {
                 clearTimeout(previewTimer.current);
             }
         };
-    }, [hoveredMovie]);
+    }, [hoveredMovieId]);
 
     return (
-        <div className="movie-grid" ref={gridRef}> {/* 👈 Gán ref cho grid */}
+        <div className="movie-grid" ref={gridRef}> {/* Gán ref cho grid */}
             {movies.map((movie) => (
                 <MovieCard
                     key={movie.id}
                     id={movie.id} // Truyền đủ các props
                     poster={movie.poster}
                     title={movie.title}
-                    subtitle={movie.subtitle}
+                    subTitle={movie.subTitle}
                     tags={movie.tags}
                     genres={movie.genres}
                     type={movie.type}
@@ -117,19 +141,22 @@ export const MovieGrid: React.FC<MovieGridProps> = ({ movies }) => {
                     slug={movie.slug}
                     videoUrl={movie.videoUrl}
                     description={movie.description}
-                    onMouseEnter={handleMouseEnter} // 👈 Truyền callback
-                    onMouseLeave={handleMouseLeave} // 👈 Truyền callback
+                    imdb={movie.imdb}
+                    rate={movie.rate}
+                    year={movie.year}
+                    duration={movie.duration}
+                    onMouseEnter={handleMouseEnter} // Truyền callback
+                    onMouseLeave={handleMouseLeave} // Truyền callback
+                    onRemove={onRemoveMovie}
                 />
             ))}
 
             {/* Render MoviePreview nếu có phim đang được hover */}
-            {hoveredMovie && (
+            {activeMovie && (
                 <MoviePreview
-                    movie={hoveredMovie}
+                    movie={activeMovie}
                     position={previewPosition}
                     onClose={handleMouseLeave}
-                    // 👇 THÊM DÒNG NÀY (Rất quan trọng)
-                    //     Để giữ popup mở khi di chuột vào nó
                     onMouseEnter={handlePreviewEnter}
                 />
             )}

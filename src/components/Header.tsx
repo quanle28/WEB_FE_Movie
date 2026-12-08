@@ -2,31 +2,10 @@ import React, {useEffect, useRef, useState} from "react";
 import LogoMovie from "../assets/LOGOOO.svg";
 import {AuthModal} from "./AuthModal.tsx";
 
-import h1 from "../assets/searchheader/search1.png";
-import h2 from "../assets/searchheader/search2.png";
-import h3 from "../assets/searchheader/search3.png";
-import h4 from "../assets/searchheader/search4.png";
-import c1 from "../assets/searchheader/search5.png";
-import {Link} from "react-router-dom";
-
-type SearchResult = {
-    id: number;
-    title: string;
-    subtitle: string;
-    poster: string;
-    meta: string[];
-};
-
-// Dữ liệu mock
-const MOCK_ALL_MOVIES: SearchResult[] = [
-    { id: 1, title: "Tình Anh Em", subtitle: "Abang Adik", poster: h1, meta: ["T18", "2023", "1h 55m"] },
-    { id: 2, title: "A Breed Apart", subtitle: "A Breed Apart", poster: h2, meta: ["T16", "1984", "1h 41m"] },
-    { id: 3, title: "A Ninja and an Assassin Under One Roof", subtitle: "A Ninja...", poster: h3, meta: ["T13", "Phần 1", "Tập 9"] },
-    { id: 4, title: "Arthur & Merlin", subtitle: "Arthur & Merlin", poster: h4, meta: ["T13", "2015", "1h 43m"] },
-    { id: 5, title: "Atlas: Cuộc chiến AI", subtitle: "Atlas", poster: c1, meta: ["T16", "2024", "2h 00m"] },
-    // Thêm phim khác để test
-    { id: 6, title: "Avatar: Dòng chảy của nước", subtitle: "Avatar 2", poster: h1, meta: ["T13", "2022", "3h 12m"] }
-];
+import {Link, useNavigate} from "react-router-dom";
+import {MOCK_USER} from "../data/mockData.ts";
+import {toast} from "react-toastify";
+import {useSearchMovies} from "../hooks/useSearchMovies.ts";
 
 export const Header: React.FC = () => {
     const [isScrolled, setIsScrolled] = useState(false);
@@ -39,7 +18,8 @@ export const Header: React.FC = () => {
 
     // --- BẮT ĐẦU: STATE MỚI CHO TÌM KIẾM ---
     const [searchQuery, setSearchQuery] = useState("");
-    const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+    // 2. Gọi Hook tìm kiếm (Nó tự động debounce và gọi API khi searchQuery đổi)
+    const { movies: searchMovies, casts: searchCasts, isLoading: isSearching } = useSearchMovies(searchQuery);
     const [isSearchOpen, setIsSearchOpen] = useState(false);
     // --- KẾT THÚC: STATE MỚI CHO TÌM KIẾM ---
 
@@ -47,6 +27,64 @@ export const Header: React.FC = () => {
     const countryRef = useRef<HTMLDivElement | null>(null);
     const moreRef = useRef<HTMLDivElement | null>(null);
     const searchRef = useRef<HTMLDivElement | null>(null);
+
+    const navigate = useNavigate();
+    const [isLoggedIn, setIsLoggedIn] = useState(false); // Trạng thái đăng nhập (mặc định false)
+    const [showUserMenu, setShowUserMenu] = useState(false); // Trạng thái hiện menu sổ xuống
+    const userMenuRef = useRef<HTMLDivElement>(null); // Ref để click ra ngoài thì đóng menu
+    const [user, setUser] = useState<any>(null); // Lưu thông tin user sau khi login
+    const [isUserLoading, setIsUserLoading] = useState(true); // Thêm state loading cho user
+
+    // 1. Hàm gọi API lấy profile mới nhất
+    const fetchUserProfile = async () => {
+        const token = localStorage.getItem("token");
+        if (!token) {
+            setIsLoggedIn(false);
+            setUser(null);
+            setIsUserLoading(false);
+            return;
+        }
+
+        try {
+            // Thay URL này bằng đường dẫn API thật của bạn
+            const response = await fetch("http://localhost:8080/user/profile", {
+                method: "GET",
+                headers: {
+                    "Content-Type": "application/json",
+                    "Authorization": `Bearer ${token}` // Gửi token lên server
+                }
+            });
+
+            if (response.ok) {
+                const userData = await response.json();
+                // Giả sử cấu trúc trả về là { code: 1000, result: { ...user info } }
+
+                setIsLoggedIn(true);
+                setUser(userData);
+
+                console.log("Fetched user profile:", userData);
+
+                // (Tùy chọn) Cập nhật lại localStorage nếu cần thiết, nhưng state là quan trọng nhất
+                if(userData.username) localStorage.setItem('username', userData.username);
+                if(userData.role) localStorage.setItem('role', userData.role);
+            } else {
+                // Token hết hạn hoặc không hợp lệ -> Logout
+                console.warn("Token invalid or expired");
+                handleLogout();
+            }
+        } catch (error) {
+            console.error("Failed to fetch user profile:", error);
+            // Có thể chọn logout hoặc giữ trạng thái cũ tùy chiến lược
+            // Ở đây mình chọn không logout ngay để tránh lỗi mạng làm văng user
+        } finally {
+            setIsUserLoading(false);
+        }
+    };
+
+    // 2. Gọi API khi component mount (F5 trang)
+    useEffect(() => {
+        fetchUserProfile();
+    }, [localStorage.getItem('username'), localStorage.getItem('password')]);
 
     useEffect(() => {
         const handleScroll = () => {
@@ -89,32 +127,59 @@ export const Header: React.FC = () => {
 
     // --- BẮT ĐẦU: EFFECT MỚI ĐỂ LỌC KẾT QUẢ TÌM KIẾM ---
     useEffect(() => {
-        if (searchQuery.trim() === "") {
-            setSearchResults([]);
+        if (searchQuery.trim() !== "" && (searchMovies.length > 0 || searchCasts.length > 0)) {
+            setIsSearchOpen(true);
+        } else if (searchQuery.trim() === "") {
             setIsSearchOpen(false);
-            return;
         }
+    }, [searchQuery, searchMovies, searchCasts]);
 
-        // Mở panel ngay khi bắt đầu gõ
-        setIsSearchOpen(true);
 
-        // Giả lập debounce và fetch API
-        const handler = setTimeout(() => {
-            const query = searchQuery.toLowerCase();
-            const results = MOCK_ALL_MOVIES.filter(
-                (movie) =>
-                    movie.title.toLowerCase().includes(query) ||
-                    movie.subtitle.toLowerCase().includes(query)
-            );
-            setSearchResults(results);
-        }, 300); // Chờ 300ms rồi mới "tìm"
+    const handleLoginSuccess = (userData: any) => {
+        // 1. Lưu thông tin vào localStorage (BẮT BUỘC)
+        if (userData.token) localStorage.setItem('token', userData.token);
+        if (userData.username) localStorage.setItem('username', userData.username);
+        if (userData.role) localStorage.setItem('role', userData.role);
 
-        // Cleanup
-        return () => {
-            clearTimeout(handler);
+        setIsUserLoading(true);
+        // fetchUserProfile();
+        // 2. Load lại trang ngay lập tức
+        // Việc này sẽ kích hoạt useEffect chạy lại từ đầu, đọc localStorage và set isLoggedIn = true
+        // toast.success("Đăng nhập thành công!");
+
+        if (userData.role === 'admin') {
+            navigate('/admin');
+        } else {
+            navigate('/');
+        }
+    };
+
+    // Hàm đăng xuất
+    const handleLogout = () => {
+        setIsLoggedIn(false);
+        setShowUserMenu(false);
+        setUser(null); // Xóa user state
+        toast.info("Đã đăng xuất")
+
+        // Yêu cầu: clear localStorage
+        localStorage.removeItem('token');
+        localStorage.removeItem('username');
+        localStorage.removeItem('role');
+
+        window.location.reload();
+        // navigate("/");
+    }
+
+    // 👇 EFFECT CLICK OUTSIDE CHO USER MENU
+    useEffect(() => {
+        const handleClickOutside = (e: MouseEvent) => {
+            if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+                setShowUserMenu(false);
+            }
         };
-    }, [searchQuery]);
-    // --- KẾT THÚC: EFFECT MỚI ---
+        document.addEventListener("mousedown", handleClickOutside);
+        return () => document.removeEventListener("mousedown", handleClickOutside);
+    }, []);
 
     return (
         <>
@@ -138,13 +203,15 @@ export const Header: React.FC = () => {
                         placeholder="Tìm kiếm phim, diễn viên"
                         className="header__search-input"
                         value={searchQuery} // 👈
-                        onChange={(e) => setSearchQuery(e.target.value)} // 👈
+                        onChange={(e) => setSearchQuery(e.target.value)}
                         onFocus={() => { // 👈 Mở khi focus (nếu có query)
                             if (searchQuery.trim() !== "") {
                                 setIsSearchOpen(true);
                             }
                         }}
                     />
+                    {isSearching && <i className="fa-solid fa-spinner fa-spin header__search-loading"></i>}
+
                     {/* Nút X để xóa query (giống trong hình) */}
                     {searchQuery && (
                         <button
@@ -159,39 +226,62 @@ export const Header: React.FC = () => {
                     {/* 👇 KHUNG KẾT QUẢ TÌM KIẾM (MỚI) */}
                     {isSearchOpen && (
                         <div className="search-results">
-                            <h4 className="search-results__title">Danh sách phim</h4>
-                            <ul className="search-results__list">
-                                {searchResults.length > 0 ? (
-                                    searchResults.map((movie) => (
-                                        <li key={movie.id} className="search-results__item">
-                                            <a href="#">
-                                                <img
-                                                    src={movie.poster}
-                                                    alt={movie.title}
-                                                    className="search-results__poster"
-                                                />
-                                                <div className="search-results__info">
-                                                    <div className="search-results__name">{movie.title}</div>
-                                                    <div className="search-results__sub">{movie.subtitle}</div>
-                                                    <div className="search-results__meta">
-                                                        {movie.meta.map((m, i) => (
-                                                            <span key={i}>{m}</span>
-                                                        ))}
+                            {/* PHẦN 1: PHIM */}
+                            {searchMovies.length > 0 && (
+                                <>
+                                    <h4 className="search-results__title">Danh sách phim</h4>
+                                    <ul className="search-results__list">
+                                        {searchMovies.slice(0, 5).map((movie) => ( // Lấy tối đa 5 phim
+                                            <li key={movie.id} className="search-results__item">
+                                                <Link to={`/xem-phim/${movie.slug}`}>
+                                                    <img
+                                                        src={movie.poster}
+                                                        alt={movie.title}
+                                                        className="search-results__poster"
+                                                    />
+                                                    <div className="search-results__info">
+                                                        <div className="search-results__name">{movie.title}</div>
+                                                        <div className="search-results__sub">{movie.subTitle || movie.title}</div>
+                                                        <div className="search-results__meta">
+                                                            <span>{movie.year}</span>
+                                                            <span>{movie.quality || 'HD'}</span>
+                                                        </div>
                                                     </div>
-                                                </div>
-                                            </a>
-                                        </li>
-                                    ))
-                                ) : (
-                                    <li className="search-results__empty">
-                                        Không tìm thấy kết quả cho "{searchQuery}"
-                                    </li>
-                                )}
-                            </ul>
-                            {searchResults.length > 0 && (
-                                <a href="#" className="search-results__all-btn">
-                                    Toàn bộ kết quả
-                                </a>
+                                                </Link>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </>
+                            )}
+
+                            {/* PHẦN 2: DIỄN VIÊN (Nếu có) */}
+                            {searchCasts.length > 0 && (
+                                <>
+                                    <h4 className="search-results__title" style={{marginTop: 10}}>Danh sách diễn viên</h4>
+                                    <ul className="search-results__list">
+                                        {searchCasts.slice(0, 5).map((cast) => (
+                                            <li key={cast.id} className="search-results__item cast-item">
+                                                <Link to={`/dien-vien/${cast.slug}`}>
+                                                    <img
+                                                        src={cast.image || "https://i.pravatar.cc/100"}
+                                                        className="search-results__avatar" // CSS cho avatar tròn
+                                                        alt={cast.name}
+                                                    />
+                                                    <div className="search-results__info">
+                                                        <div className="search-results__name">{cast.name}</div>
+                                                    </div>
+                                                </Link>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </>
+                            )}
+
+                            {/* TRƯỜNG HỢP KHÔNG CÓ KẾT QUẢ */}
+                            {!isSearching && searchMovies.length === 0 && searchCasts.length === 0 && (
+                                <div className="search-results__empty">
+                                    Không tìm thấy kết quả cho "{searchQuery}"
+                                </div>
                             )}
                         </div>
                     )}
@@ -359,7 +449,144 @@ export const Header: React.FC = () => {
 
                 {/* Right */}
                 <div className="header__right">
-                    <button className="btn btn--outline" onClick={() => { setAuthMode("login"); setIsAuthOpen(true); }}>Thành viên</button>
+                    {/* ... (Nút chuông thông báo giữ nguyên nếu có) ... */}
+
+                    {/* 👇 LOGIC HIỂN THỊ NÚT THÀNH VIÊN HOẶC AVATAR */}
+                    {isUserLoading ? (
+                        <div className="header__user-loading">
+                            {/* Có thể thay bằng icon spinner nhỏ */}
+                            <i className="fa-solid fa-circle-notch fa-spin"></i>
+                        </div>
+                    ) : !isLoggedIn ? (
+                        <button
+                            className="btn btn--outline"
+                            onClick={() => {
+                                setAuthMode("login");
+                                setIsAuthOpen(true);
+                            }}
+                        >
+                            Thành viên
+                        </button>
+                    ) : (
+                        /* Đã đăng nhập -> Hiển thị thông tin từ State `user` */
+                        <div className="header__user-wrapper" ref={userMenuRef}>
+                            <div
+                                className="header__user-trigger"
+                                onClick={() => setShowUserMenu(!showUserMenu)}
+                            >
+                                <img
+                                    src={user?.avatarUrl || "https://i.pravatar.cc/150?img=3"}
+                                    alt="Avatar"
+                                    className="header__user-avatar"
+                                />
+                                <i className={`fa-solid fa-caret-down header__user-caret ${showUserMenu ? 'rotate' : ''}`}></i>
+                            </div>
+
+                            {showUserMenu && user && (
+                                <div className="header__user-dropdown">
+                                    <div className="user-dropdown__info">
+                                        <div className="user-dropdown__name">
+                                            {/* Ưu tiên hiển thị fullName, nếu không có thì dùng username */}
+                                            {user.fullName || user.username}
+                                            {/* Check role hoặc vip từ dữ liệu thật */}
+                                            {user.role === "admin" && <span onClick={() => navigate('/admin')} className="badge-admin">ADMIN</span>}
+                                        </div>
+                                        <p className="user-dropdown__sub">
+                                            {user.email}
+                                        </p>
+                                    </div>
+
+                                    {/* Ví dụ hiển thị số dư nếu API trả về */}
+                                    {/* <div className="user-dropdown__balance">
+                                        ... code hiển thị số dư từ user.balance ...
+                                    </div>
+                                    */}
+
+                                    <ul className="user-dropdown__menu">
+                                        <li><Link to="/user/favorite"><i className="fa-solid fa-heart"></i> Yêu thích</Link></li>
+                                        <li><Link to="/user/history"><i className="fa-solid fa-clock-rotate-left"></i> Lịch sử xem</Link></li>
+                                        <li><Link to="/user/profile"><i className="fa-solid fa-user"></i> Tài khoản</Link></li>
+                                        <li className="menu-divider"></li>
+                                        <li onClick={handleLogout}>
+                                            <div className="menu-logout">
+                                                <i className="fa-solid fa-right-from-bracket"></i> Thoát
+                                            </div>
+                                        </li>
+                                    </ul>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/*{!isLoggedIn ? (*/}
+                    {/*    <button*/}
+                    {/*        className="btn btn--outline"*/}
+                    {/*        onClick={() => {*/}
+                    {/*            setAuthMode("login");*/}
+                    {/*            setIsAuthOpen(true);*/}
+                    {/*        }}*/}
+                    {/*    >*/}
+                    {/*        Thành viên*/}
+                    {/*    </button>*/}
+                    {/*) : (*/}
+                    {/*    <div className="header__user-wrapper" ref={userMenuRef}>*/}
+                    {/*        <div*/}
+                    {/*            className="header__user-trigger"*/}
+                    {/*            onClick={() => setShowUserMenu(!showUserMenu)}*/}
+                    {/*        >*/}
+                    {/*            <img*/}
+                    {/*                // Dùng user?.avatar nếu BE trả về, nếu không dùng ảnh mock hoặc ảnh mặc định*/}
+                    {/*                src={user?.avatar || "https://i.pravatar.cc/150?img=3"}*/}
+                    {/*                alt="Avatar"*/}
+                    {/*                className="header__user-avatar"*/}
+                    {/*            />*/}
+                    {/*            <i className={`fa-solid fa-caret-down header__user-caret ${showUserMenu ? 'rotate' : ''}`}></i>*/}
+                    {/*        </div>*/}
+
+                    {/*        {showUserMenu && user && ( // Chỉ hiện khi showUserMenu=true và có dữ liệu user*/}
+                    {/*            <div className="header__user-dropdown">*/}
+                    {/*                /!* Info *!/*/}
+                    {/*                <div className="user-dropdown__info">*/}
+                    {/*                    <div className="user-dropdown__name">*/}
+                    {/*                        {user.name || user.username} /!* Dùng tên thật *!/*/}
+                    {/*                        {user.isVip && <i className="fa-solid fa-infinity vip-icon"></i>}*/}
+                    {/*                    </div>*/}
+                    {/*                    <p className="user-dropdown__sub">*/}
+                    {/*                        Nâng cấp tài khoản <strong>QTQ-VIP</strong> để có trải nghiệm đẳng cấp hơn.*/}
+                    {/*                    </p>*/}
+                    {/*                    <button className="btn-upgrade">*/}
+                    {/*                        Nâng cấp ngay <i className="fa-solid fa-chevron-up"></i>*/}
+                    {/*                    </button>*/}
+                    {/*                </div>*/}
+
+                    {/*                /!* Balance *!/*/}
+                    {/*                <div className="user-dropdown__balance">*/}
+                    {/*                    <div className="bal-left">*/}
+                    {/*                        <i className="fa-solid fa-wallet"></i> Số dư*/}
+                    {/*                    </div>*/}
+                    {/*                    <div className="bal-right">*/}
+                    {/*                        <span className="bal-num">{user.balance || MOCK_USER.balance}</span> /!* Dùng balance thật nếu có *!/*/}
+                    {/*                        <span className="coin-icon">R</span>*/}
+                    {/*                        <button className="btn-deposit">+ Nạp</button>*/}
+                    {/*                    </div>*/}
+                    {/*                </div>*/}
+
+                    {/*                /!* Menu List *!/*/}
+                    {/*                <ul className="user-dropdown__menu">*/}
+                    {/*                    <li><Link to="/user/favorite"><i className="fa-solid fa-heart"></i> Yêu thích</Link></li>*/}
+                    {/*                    <li><Link to="/user/history"><i className="fa-solid fa-clock-rotate-left"></i> Lịch sử xem</Link></li>*/}
+                    {/*                    <li><Link to="/user/profile"><i className="fa-solid fa-user"></i> Tài khoản</Link></li>*/}
+                    {/*                    <li className="menu-divider"></li>*/}
+                    {/*                    <li onClick={handleLogout}>*/}
+                    {/*                        <div className="menu-logout">*/}
+                    {/*                            <i className="fa-solid fa-right-from-bracket"></i> Thoát*/}
+                    {/*                        </div>*/}
+                    {/*                    </li>*/}
+                    {/*                </ul>*/}
+                    {/*            </div>*/}
+                    {/*        )}*/}
+                    {/*    </div>*/}
+                    {/*)}*/}
                 </div>
             </header>
             <AuthModal
@@ -367,6 +594,7 @@ export const Header: React.FC = () => {
                 mode={authMode}
                 onClose={() => setIsAuthOpen(false)}
                 onSwitchMode={(m) => setAuthMode(m)}
+                onLoginSuccess={handleLoginSuccess}
             />
         </>
     );
